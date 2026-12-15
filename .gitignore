@@ -1,0 +1,10 @@
+.build/
+build/
+.DS_Store
+*.bin
+
+# Product photos and the art generated from them are not ours to publish.
+# Put your own photos in Assets/ and run scripts/make-device-art.swift.
+Assets/*.webp
+Assets/keyboard-*.png
+Assets/mouse-*.png

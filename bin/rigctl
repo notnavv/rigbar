@@ -1,0 +1,8 @@
+#!/bin/bash
+# rigctl: the RigBar command-line interface. Uses the installed app's binary.
+# Note: while RigBar is running it streams keyboard colors, so `rigctl kb ...`
+# commands will fight with it; pick "Own" in RigBar first, or quit it.
+BIN=/Applications/RigBar.app/Contents/MacOS/RigBar
+[[ -x "$BIN" ]] || BIN="$(cd "$(dirname "$0")/.." && pwd)/.build/release/RigBar"
+[[ $# -eq 0 ]] && set -- help
+exec "$BIN" "$@"
