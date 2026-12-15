@@ -299,9 +299,33 @@ final class KeyboardLayerView: NSView {
         lightLayer.isHidden = onboard
         legendLayer.isHidden = onboard
         guard changed || timer == nil else { return }
+        restartTimer()
+    }
+
+    /// Whether any of the window is on screen. Checked here rather than through
+    /// SwiftUI, which stops updating views in a window you can't see.
+    private var onScreen: Bool {
+        guard let w = window else { return false }
+        return w.isVisible && !w.isMiniaturized && w.occlusionState.contains(.visible)
+    }
+
+    private var occlusionObserver: NSObjectProtocol?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let o = occlusionObserver { NotificationCenter.default.removeObserver(o); occlusionObserver = nil }
+        guard let w = window else { timer?.invalidate(); timer = nil; return }
+        occlusionObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                                                   object: w, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restartTimer() }
+        }
+        restartTimer()
+    }
+
+    private func restartTimer() {
         timer?.invalidate(); timer = nil
         draw()
-        guard !onboard, !paused else { return }
+        guard !onboard, !paused, onScreen else { return }
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.draw() }
         }
@@ -333,9 +357,6 @@ final class KeyboardLayerView: NSView {
         CATransaction.commit()
     }
 
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { timer?.invalidate(); timer = nil }
-    }
 }
 
 /// Selection outlines over the keyboard picture, plus clicking a key.
