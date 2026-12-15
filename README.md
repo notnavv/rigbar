@@ -11,6 +11,7 @@ It lives in the menu bar and has a full window, and the same binary doubles as a
 - **Custom mode:** stack layers, each with its own pattern, color scheme, key group, blend mode, opacity, speed and size. Ten presets to start from.
 - Key highlights, profiles, brightness, and Off / Onboard modes.
 - Reconnects on its own after sleep or replugging.
+- Turns the keyboard and mouse lights off while the Mac is locked, asleep or has its displays off (Settings → General).
 
 **Mouse (Model O wired)**
 - Lighting effects, colors, brightness and speed, written to the mouse's onboard memory. Changes save automatically.

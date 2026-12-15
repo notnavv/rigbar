@@ -253,11 +253,8 @@ struct KeyboardRender: View {
     var selected: Set<String> = []
     var onTapKey: ((KeyCap) -> Void)? = nil
 
-    private static let base = Art.image("keyboard-photo")
-    private static let legends = Art.image("keyboard-glow")   // dark print on the caps
-
     // Where KeyMap units land in the photo (pixels, after cropping).
-    static let size = CGSize(width: 1710, height: 646)
+    static let size = KeyboardArt.size
     private static let unit = 90.4, originX = 31.0, keyHeight = 85.0
     private static let rowTop: [Double: Double] = [0: 39, 1.5: 159, 2.5: 251, 3.5: 344, 4.5: 434, 5.5: 526]
 
@@ -272,59 +269,33 @@ struct KeyboardRender: View {
     }
 
     var body: some View {
+        let art = KeyboardArt.shared
         GeometryReader { geo in
             let s = geo.size.width / Self.size.width
             ZStack(alignment: .topLeading) {
-                if let base = Self.base {
-                    Image(nsImage: base).resizable()
-                    if !onboard, let legends = Self.legends {
-                        // A faint spill on the plate around each key, kept off the caps
-                        // and inside the keyboard's edge.
-                        Canvas { ctx, _ in
-                            for k in KeyMap.entries {
-                                guard let (c, m) = light(k) else { continue }
-                                let r = scaled(Self.rect(k).insetBy(dx: -10, dy: -8).offsetBy(dx: 0, dy: 4), s)
-                                ctx.fill(Path(roundedRect: r, cornerRadius: 12 * s), with: .color(c.opacity(m)))
-                            }
+                if let base = art.base {
+                    Image(decorative: base, scale: 1).resizable()
+                    if !onboard {
+                        let maps = art.maps(frame)
+                        if let light = maps.light, let mask = art.lightMask {
+                            Image(decorative: light, scale: 1).resizable().interpolation(.medium)
+                                .mask(Image(decorative: mask, scale: 1).resizable())
                         }
-                        .blur(radius: 9 * s)
-                        .mask(Canvas { ctx, size in
-                            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
-                            ctx.blendMode = .clear
-                            for k in KeyMap.entries {
-                                ctx.fill(Path(roundedRect: scaled(Self.rect(k), s), cornerRadius: 7 * s), with: .color(.white))
-                            }
-                        })
-                        .mask(Image(nsImage: base).resizable())
-                        .opacity(0.38)
-                        // Skirts: the ring between each cap's outline and its top.
-                        Canvas { ctx, _ in
-                            for k in KeyMap.entries {
-                                guard let (c, m) = light(k) else { continue }
-                                var ring = Path(roundedRect: scaled(Self.rect(k), s), cornerRadius: 7 * s)
-                                ring.addPath(Path(roundedRect: scaled(Self.top(k), s), cornerRadius: 6 * s))
-                                ctx.fill(ring, with: .color(c.opacity(0.88 * m)), style: FillStyle(eoFill: true))
-                            }
+                        if let legend = maps.legend, let mask = art.legendMask {
+                            Image(decorative: legend, scale: 1).resizable().interpolation(.none)
+                                .mask(Image(decorative: mask, scale: 1).resizable())
                         }
-                        .blur(radius: 1.2 * s)
-                        // Legends: the key's color, kept dark enough to read on the white top.
-                        Canvas { ctx, _ in
-                            for k in KeyMap.entries {
-                                guard let (c, m) = light(k, legend: true) else { continue }
-                                ctx.fill(Path(scaled(Self.top(k), s)), with: .color(c.opacity(min(1, m * 1.5))))
-                            }
-                        }
-                        .mask(Image(nsImage: legends).resizable())
                     }
                 }
-                Canvas { ctx, _ in
-                    for k in KeyMap.entries where selected.contains(k.name) {
-                        ctx.stroke(Path(roundedRect: scaled(Self.rect(k), s).insetBy(dx: 1, dy: 1), cornerRadius: 7 * s),
-                                   with: .color(Theme.accent), lineWidth: 2.5)
+                if !selected.isEmpty {
+                    Canvas { ctx, _ in
+                        for k in KeyMap.entries where selected.contains(k.name) {
+                            ctx.stroke(Path(roundedRect: scaled(Self.rect(k), s).insetBy(dx: 1, dy: 1), cornerRadius: 7 * s),
+                                       with: .color(Theme.accent), lineWidth: 2.5)
+                        }
                     }
                 }
             }
-            .drawingGroup()
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .local) { p in
                 let q = CGPoint(x: p.x / s, y: p.y / s)
@@ -336,19 +307,5 @@ struct KeyboardRender: View {
 
     private func scaled(_ r: CGRect, _ s: Double) -> CGRect {
         CGRect(x: r.minX * s, y: r.minY * s, width: r.width * s, height: r.height * s)
-    }
-
-    /// The key's hue at full strength, and how bright it is (0...1). Legends cap
-    /// their lightness so white or yellow light still reads on a white cap.
-    private func light(_ k: KeyCap, legend: Bool = false) -> (Color, Double)? {
-        let c = frame.indices.contains(k.index) ? frame[k.index] : .black
-        let m = Double(max(c.r, c.g, c.b)) / 255
-        guard m > 0.01 else { return nil }
-        var r = Double(c.r) / 255 / m, g = Double(c.g) / 255 / m, b = Double(c.b) / 255 / m
-        if legend {
-            let f = min(1, 0.6 / (0.3 * r + 0.59 * g + 0.11 * b))
-            r *= f; g *= f; b *= f
-        }
-        return (Color(.sRGB, red: r, green: g, blue: b), m)
     }
 }

@@ -155,6 +155,23 @@ final class MouseModel: ObservableObject {
         }
     }
 
+    /// Turns the mouse's lights off (or back to the saved look) without changing
+    /// the saved settings. Used when the Mac sleeps or locks. With `wait` the
+    /// write finishes before this returns, which matters right before sleep.
+    func setLightsSuspended(_ off: Bool, wait: Bool = false) {
+        guard connected, effect != .off else { return }
+        let effect = off ? MouseEffect.off : effect, colors = [color1, color2], brightness = brightness, speed = speed
+        let work = {
+            _ = try? { () throws -> Void in
+                let m = try GloriousModelO()
+                var cfg = try m.readConfig()
+                try cfg.setLighting(effect, colors: colors, brightness: brightness, speed: speed, direction: 1)
+                try m.writeConfig(cfg)
+            }()
+        }
+        if wait { queue.sync(execute: work) } else { queue.async(execute: work) }
+    }
+
     func switchStage(_ i: Int) {
         guard dpis.indices.contains(i), i != activeStage else { return }
         activeStage = i

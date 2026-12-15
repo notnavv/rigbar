@@ -68,6 +68,7 @@ final class AppState: ObservableObject {
     private init() {
         _ = DevicePresence.shared
         ScrollReverser.shared.update()
+        LightsOffWatcher.shared.start(keyboard: keyboard, mouse: mouse)
         // Background housekeeping: pick up permission grants and replugged mice.
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             Task { @MainActor in AppState.shared.tick() }
@@ -130,7 +131,12 @@ final class KeyboardModel: ObservableObject {
         updateTypingMonitor()
     }
 
-    var connected: Bool { status == "Connected" || status == "Onboard lighting" }
+    var connected: Bool { status == "Connected" || status == "Onboard lighting" || status.hasPrefix("Lights off") }
+
+    func setAway(_ away: Bool, sleeping: Bool) {
+        engine.away = away
+        engine.sleeping = sleeping
+    }
 
     func updateTypingMonitor() {
         if settings.needsTyping {

@@ -174,3 +174,48 @@ private func scrollTapCallback(proxy: CGEventTapProxy, type: CGEventType, event:
     }
     return Unmanaged.passUnretained(event)
 }
+
+/// Turns the keyboard and mouse lights off while the Mac is locked, asleep or
+/// has its displays off, and back on when you return.
+@MainActor
+final class LightsOffWatcher: ObservableObject {
+    static let shared = LightsOffWatcher()
+    static let key = "lightsOffWhenAway"
+
+    @Published var enabled = UserDefaults.standard.object(forKey: LightsOffWatcher.key) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(enabled, forKey: Self.key); update() }
+    }
+    private var locked = false, screensOff = false, asleep = false
+    private var isAway = false
+    private weak var keyboard: KeyboardModel?
+    private weak var mouse: MouseModel?
+
+    func start(keyboard: KeyboardModel, mouse: MouseModel) {
+        self.keyboard = keyboard; self.mouse = mouse
+        let ws = NSWorkspace.shared.notificationCenter
+        func on(_ c: NotificationCenter, _ name: Notification.Name, _ f: @escaping @MainActor (LightsOffWatcher) -> Void) {
+            c.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { f(LightsOffWatcher.shared) } }
+        }
+        on(ws, NSWorkspace.willSleepNotification) { w in
+            w.asleep = true
+            w.update()
+            // Give the keyboard thread a moment to send black and dim before the Mac stops.
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        on(ws, NSWorkspace.didWakeNotification) { w in w.asleep = false; w.update() }
+        on(ws, NSWorkspace.screensDidSleepNotification) { w in w.screensOff = true; w.update() }
+        on(ws, NSWorkspace.screensDidWakeNotification) { w in w.screensOff = false; w.update() }
+        let dn = DistributedNotificationCenter.default()
+        on(dn, Notification.Name("com.apple.screenIsLocked")) { w in w.locked = true; w.update() }
+        on(dn, Notification.Name("com.apple.screenIsUnlocked")) { w in w.locked = false; w.update() }
+    }
+
+    func update() {
+        let away = enabled && (locked || screensOff || asleep)
+        keyboard?.setAway(away, sleeping: enabled && asleep)
+        if away != isAway {
+            isAway = away
+            mouse?.setLightsSuspended(away, wait: asleep)
+        }
+    }
+}

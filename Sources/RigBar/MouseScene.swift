@@ -64,27 +64,27 @@ enum MouseLightSim {
 /// wheel and the glow through the honeycomb follow the selected effect.
 struct MouseArtView: View {
     let look: MouseLook
+    @ObservedObject private var pace = PreviewPace.shared
 
-    private static let base = Art.image("mouse-base")
-    private static let glow = Art.image("mouse-glow")
 
     private var animated: Bool { look.effect != .static && look.effect != .off }
 
     var body: some View {
-        if let base = Self.base, let glow = Self.glow {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !animated)) { tl in
+        let art = MouseArt.shared
+        if let base = art.base, let glow = art.glow, let bloom = art.bloom {
+            TimelineView(.animation(minimumInterval: pace.interval, paused: !animated || pace.paused)) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate
                 let gradient = lights(t: t)
                 ZStack {
-                    Image(nsImage: base).resizable()
+                    Image(decorative: base, scale: 1).resizable()
                     if look.effect != .off {
-                        // Bloom spilling onto the shell and the backdrop.
-                        gradient.mask(Image(nsImage: glow).resizable())
-                            .blur(radius: 14).opacity(0.8).blendMode(.screen)
-                        gradient.mask(Image(nsImage: glow).resizable())
+                        // Bloom spilling onto the shell (pre-blurred once), then the lights.
+                        gradient.mask(Image(decorative: bloom, scale: 1).resizable())
+                            .opacity(0.8).blendMode(.screen)
+                        gradient.mask(Image(decorative: glow, scale: 1).resizable())
                     }
                 }
-                .aspectRatio(base.size, contentMode: .fit)
+                .aspectRatio(CGSize(width: base.width, height: base.height), contentMode: .fit)
             }
         } else {
             Image(systemName: "computermouse").font(.system(size: 120)).foregroundStyle(Theme.stageDim)

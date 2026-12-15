@@ -356,6 +356,20 @@ final class KeyboardEngine {
 
     init(settings: KBSettings) { _settings = settings }
 
+    private var _away = false, _sleeping = false
+    /// The Mac is locked, asleep or its displays are off: keep every key dark.
+    var away: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _away }
+        set { lock.lock(); _away = newValue; lock.unlock() }
+    }
+    /// The Mac is about to sleep, so streaming will stop. The keyboard would fall
+    /// back to its stored rainbow, so its brightness is turned down until wake.
+    var sleeping: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _sleeping }
+        set { lock.lock(); _sleeping = newValue; lock.unlock() }
+    }
+    private static let dimmedKey = "keyboardDimmedForSleep"
+
     var settings: KBSettings {
         get { lock.lock(); defer { lock.unlock() }; return _settings }
         set { lock.lock(); _settings = newValue; lock.unlock() }
@@ -379,10 +393,12 @@ final class KeyboardEngine {
     private func loop() {
         var kb: AlloyOriginsCore?
         var lastAttempt = Date.distantPast
+        // Set if a previous run turned the brightness down for sleep and never restored it.
+        var dimmed = UserDefaults.standard.bool(forKey: Self.dimmedKey)
 
         while true {
-            let s = settings
-            if s.effect == .hardware {
+            let s = settings, away = away, sleeping = sleeping
+            if s.effect == .hardware && !away && !dimmed {
                 kb = nil
                 report("Onboard lighting")
                 Thread.sleep(forTimeInterval: 0.2)
@@ -396,16 +412,24 @@ final class KeyboardEngine {
             }
             guard let board = kb else { continue }
 
-            board.frame = EffectRenderer.frame(s, t: EffectRenderer.now(), presses: KeyPressMonitor.shared.recent())
+            if sleeping != dimmed, (try? board.setBrightness(sleeping ? 0 : 255)) != nil {
+                dimmed = sleeping
+                UserDefaults.standard.set(dimmed, forKey: Self.dimmedKey)
+            }
+            if s.effect == .hardware && !away && !dimmed { continue }   // brightness restored; hand back to onboard
+
+            board.frame = away ? [RGB](repeating: .black, count: AlloyOriginsCore.ledSlots)
+                               : EffectRenderer.frame(s, t: EffectRenderer.now(), presses: KeyPressMonitor.shared.recent())
             do {
                 try board.push()
-                report("Connected")
+                report(away ? "Lights off (Mac away)" : "Connected")
             } catch {
                 kb = nil
                 report("Reconnecting…")
                 continue
             }
-            Thread.sleep(forTimeInterval: s.effect == .solid || s.effect == .gradient ? 0.1 : 1.0 / 40)
+            // Moving effects at 30 fps; still ones only need a keep-alive.
+            Thread.sleep(forTimeInterval: away || s.effect.isStatic ? 0.1 : 1.0 / 30)
         }
     }
 }

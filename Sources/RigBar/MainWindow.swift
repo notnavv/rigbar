@@ -30,13 +30,44 @@ final class MainWindow: NSObject, NSWindowDelegate {
             window = w
         }
         NSApp.setActivationPolicy(.regular)
+        PreviewPace.shared.windowVisible = true
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
 
     func windowWillClose(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        PreviewPace.shared.windowVisible = false
     }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let w = window else { return }
+        PreviewPace.shared.windowVisible = w.occlusionState.contains(.visible) && !w.isMiniaturized
+    }
+}
+
+/// How often the device previews redraw. They only animate while some of the
+/// window is on screen, and slow down when RigBar isn't the frontmost app.
+/// The real keyboard keeps its own pace either way.
+@MainActor
+final class PreviewPace: ObservableObject {
+    static let shared = PreviewPace()
+    @Published var windowVisible = true
+    @Published private(set) var appActive = NSApp?.isActive ?? true
+
+    private init() {
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PreviewPace.shared.appActive = true }
+        }
+        nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PreviewPace.shared.appActive = false }
+        }
+    }
+
+    var paused: Bool { !windowVisible }
+    /// Seconds between frames for a moving effect.
+    var interval: Double { appActive ? 1 / 24 : 1 / 10 }
 }
 
 enum NavSection: String, CaseIterable, Identifiable {
@@ -58,6 +89,7 @@ struct WindowContent: View {
     @ObservedObject var scroll: ScrollReverser
     @ObservedObject var kbProfiles: ProfileList<KBSettings>
     @ObservedObject var mouseProfiles: ProfileList<MouseProfileValue>
+    @ObservedObject private var pace = PreviewPace.shared
     @State private var section: NavSection = .lighting
 
     var body: some View {
@@ -238,13 +270,12 @@ struct WindowContent: View {
         if state.device == .keyboard {
             ZStack(alignment: .bottomLeading) {
                 stageBackground
-                TimelineView(.animation(minimumInterval: keyboard.settings.effect.isStatic ? 1 / 4 : 1 / 20, paused: keyboard.settings.effect == .hardware)) { _ in
-                    KeyboardRender(frame: EffectRenderer.frame(keyboard.settings, t: EffectRenderer.now(),
-                                                               presses: KeyPressMonitor.shared.recent()),
-                                   onboard: keyboard.settings.effect == .hardware,
-                                   selected: section == .keys ? keyboard.highlighted : [],
-                                   onTapKey: { keyboard.toggleHighlight($0) })
+                ZStack {
+                    KeyboardLiveView(keyboard: keyboard, paused: pace.paused, interval: pace.interval)
+                    KeyboardSelectionOverlay(selected: section == .keys ? keyboard.highlighted : [],
+                                             onTapKey: { keyboard.toggleHighlight($0) })
                 }
+                .aspectRatio(KeyboardArt.size, contentMode: .fit)
                 .padding(.horizontal, 44).padding(.vertical, 34)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 3) {
@@ -580,6 +611,7 @@ struct MousePerformancePanel: View {
 // MARK: - Settings
 
 struct SettingsPane: View {
+    @ObservedObject private var lightsOff = LightsOffWatcher.shared
     @ObservedObject var keyboard: KeyboardModel
     @ObservedObject var scroll: ScrollReverser
     @AppStorage(MainWindow.openOnLaunchKey) private var openOnLaunch = true
@@ -590,6 +622,7 @@ struct SettingsPane: View {
             Section("General") {
                 Toggle("Open RigBar at login", isOn: Binding(get: { keyboard.launchAtLogin }, set: { keyboard.setLaunchAtLogin($0) }))
                 Toggle("Show this window when RigBar starts", isOn: $openOnLaunch)
+                Toggle("Turn lights off when the Mac sleeps or locks", isOn: $lightsOff.enabled)
                 if let err = keyboard.loginError { Text(err).foregroundStyle(.red) }
             }
             Section("Permissions") {

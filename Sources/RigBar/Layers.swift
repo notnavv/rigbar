@@ -326,8 +326,7 @@ enum LayerRenderer {
 
     /// All layers composited, bottom first.
     static func render(_ layers: [Layer], t: Double, presses: [KeyPress], into out: inout [RGB]) {
-        var acc = [Int: (Double, Double, Double)]()
-        for k in KeyMap.entries { acc[k.index] = (0, 0, 0) }
+        var acc = [(Double, Double, Double)](repeating: (0, 0, 0), count: out.count)
         for l in layers where l.enabled && l.opacity > 0 {
             let keys = l.keySet
             for k in KeyMap.entries where l.region.contains(k.name, custom: keys) {
@@ -336,11 +335,12 @@ enum LayerRenderer {
                 guard a > 0.001 || l.blend == .multiply else { continue }
                 let c = l.palette.color(p, l.color1, l.color2)
                 let s = (Double(c.r) / 255, Double(c.g) / 255, Double(c.b) / 255)
-                let d = acc[k.index]!
-                acc[k.index] = blend(d, s, a, l.blend)
+                guard acc.indices.contains(k.index) else { continue }
+                acc[k.index] = blend(acc[k.index], s, a, l.blend)
             }
         }
-        for (i, c) in acc {
+        for k in KeyMap.entries where acc.indices.contains(k.index) {
+            let i = k.index, c = acc[i]
             out[i] = RGB(r: UInt8(max(0, min(1, c.0)) * 255), g: UInt8(max(0, min(1, c.1)) * 255), b: UInt8(max(0, min(1, c.2)) * 255))
         }
     }
